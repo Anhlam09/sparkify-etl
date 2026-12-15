@@ -8,7 +8,7 @@ log_data/   -> newline-delimited JSON event logs, one file per day
 import json
 import random
 import string
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 random.seed(42)
@@ -78,7 +78,7 @@ def make_logs(songs, n_users=60, days=30):
     other_pages = ["Home", "Logout", "Settings", "Help", "About", "Upgrade", "Downgrade"]
     session_id = 1
     for d in range(days):
-        day = datetime(2018, 11, 1) + timedelta(days=d)
+        day = datetime(2018, 11, 1, tzinfo=timezone.utc) + timedelta(days=d)
         events = []
         for u in random.sample(users, random.randint(15, 35)):
             # Users upgrade from free to paid over the month

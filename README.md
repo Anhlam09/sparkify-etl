@@ -21,11 +21,11 @@ pipeline creates no duplicates. See [Results](#results).
 |---|---|
 | `generate_data.py` | Step 1: generates a sample dataset in the original Sparkify format under `data/` |
 | `sql_queries.py` | All SQL: `CREATE`/`DROP` statements, inserts, and the song lookup query |
-| `create_tables.py` | Step 2: drops and recreates the `sparkifydb` database and all tables |
+| `create_tables.py` | Step 2: initializes a new database and its five tables |
 | `etl.py` | Step 3: extracts the JSON files, transforms them with pandas and loads them into Postgres |
 | `test_queries.py` | Step 4: data-quality checks and example analytics queries |
 | `db.py` | Connection settings (env vars with local defaults) |
-| `sparkify_etl.py` | All four steps in one self-contained script |
+| `sparkify_etl.py` | One command that calls the same modules as the manual steps |
 
 ---
 
@@ -77,7 +77,7 @@ song plays become the central **fact table**. The details describing each play
 | Table | Type | Columns |
 |---|---|---|
 | `songplays` | Fact: one row per song play | `songplay_id, start_time, user_id, level, song_id, artist_id, session_id, location, user_agent` |
-| `users` | Dimension | `user_id, first_name, last_name, gender, level` |
+| `users` | Dimension | `user_id, first_name, last_name, gender, level, last_seen` |
 | `songs` | Dimension | `song_id, title, artist_id, year, duration` |
 | `artists` | Dimension | `artist_id, name, location, latitude, longitude` |
 | `time` | Dimension | `start_time, hour, day, week, month, year, weekday` |
@@ -87,7 +87,7 @@ dimension". This keeps queries simple to write and fast to run, and
 aggregations such as plays per hour, per level or per artist are
 straightforward.
 
-`create_tables.py` drops and recreates the `sparkifydb` database. It then
+`create_tables.py` creates a new database and refuses to overwrite an existing one. It then
 creates the dimension tables before the fact table, so the foreign keys resolve.
 The tables enforce data integrity:
 
@@ -112,7 +112,7 @@ The ETL runs in two passes. Songs are loaded first, so log events can look them 
 4. **`songplays`:** logs contain only the song title, artist name and song length. They don't contain IDs. To get `song_id` and `artist_id`, we look up each play in `songs` joined with `artists`, matching on all three fields. Duration is compared with a small float tolerance. If a song isn't in the catalogue, its IDs are left `NULL`, but the play is still recorded.
 
 **How the loading works:**
-- **Idempotent upserts:** every insert uses `ON CONFLICT`, so re-running the ETL is safe. The `users` insert updates `level` on conflict, so a user who upgrades is shown as `paid`.
+- **Idempotent upserts:** every insert uses `ON CONFLICT`, so re-running the ETL is safe. The `users` insert updates `level` only if the incoming event is newer than `users.last_seen`. Replaying an old file cannot undo a later upgrade.
 - **Bulk inserts:** rows are batched with `psycopg2.extras.execute_values` instead of being inserted one at a time.
 - **Per-file transactions:** each file is committed on its own. If a file fails, its changes are rolled back and the error is reported with the file name.
 
@@ -171,7 +171,7 @@ These results come from running the full pipeline on the generated sample datase
 
 **Plays by subscription level:** free users account for 5,119 plays (58%) and paid users for 3,701 (42%).
 
-**Busiest hours (UTC):** 01:00 (507 plays), 23:00 (488), 07:00 (449), 02:00 (434), 11:00 (428).
+**Busiest hours (UTC):** 18:00 (496 plays), 20:00 (480), 02:00 (444), 06:00 (442), 07:00 (430), using freshly generated UTC data.
 
 **Most active users:** Caleb Chen (paid, 232 plays), Noah Young (free, 212), Eli Clark (free, 208).
 
@@ -191,7 +191,7 @@ python etl.py             # Step 3: load data
 python test_queries.py    # Step 4: verify + run example analytics
 ```
 
-Or run all four steps at once:
+Or run all four steps at once on a **new database**:
 
 ```bash
 python sparkify_etl.py
@@ -200,6 +200,13 @@ python sparkify_etl.py
 Connection settings come from `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`
 and `SPARKIFY_DB`. The defaults are `localhost`, `5432`, your OS user, no
 password and `sparkifydb`.
+
+### Reload, test, or start over
+
+- **Reload:** For a database created with this version, run `python etl.py` again. Skip setup. Run `python test_queries.py` to view the report.
+- **Test:** Run `python -m unittest -v test_replay` with the same connection settings. It creates a separate schema inside that database, loads a small fixture twice, checks the results, and rolls the schema back. Your role needs permission to create schemas.
+- **Upgrade from the old schema:** Set `SPARKIFY_DB` to a new name and run `python sparkify_etl.py` to reload from your source files. This adds `users.last_seen` without modifying your old database. Existing JSON files retain their original timestamps.
+- **Reset a disposable demo:** Check `SPARKIFY_DB` first. `python create_tables.py --reset` deletes the contents of the five project tables and recreates them; it does not drop the database. Run `python etl.py` afterward.
 
 ## Example queries
 
