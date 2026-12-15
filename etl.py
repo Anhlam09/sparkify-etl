@@ -63,7 +63,7 @@ def process_log_file(cur, filepath):
     # Keep each user's most recent record so level reflects their latest status
     user_df = (df.sort_values("ts")
                  .drop_duplicates("userId", keep="last")
-                 [["userId", "firstName", "lastName", "gender", "level"]])
+                 [["userId", "firstName", "lastName", "gender", "level", "start_time"]])
     execute_values(cur, user_table_insert, to_rows(user_df))
 
     songplay_rows = []

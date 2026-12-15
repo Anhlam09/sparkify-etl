@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
     first_name VARCHAR,
     last_name  VARCHAR,
     gender     CHAR(1),
-    level      VARCHAR NOT NULL
+    level      VARCHAR NOT NULL,
+    last_seen  TIMESTAMP NOT NULL
 );
 """
 
@@ -81,9 +82,10 @@ ON CONFLICT (start_time, user_id, session_id) DO NOTHING;
 
 # A user's level can change (free -> paid), so keep the latest value.
 user_table_insert = """
-INSERT INTO users (user_id, first_name, last_name, gender, level)
+INSERT INTO users (user_id, first_name, last_name, gender, level, last_seen)
 VALUES %s
-ON CONFLICT (user_id) DO UPDATE SET level = EXCLUDED.level;
+ON CONFLICT (user_id) DO UPDATE SET level = EXCLUDED.level, last_seen = EXCLUDED.last_seen
+WHERE EXCLUDED.last_seen > users.last_seen;
 """
 
 song_table_insert = """
